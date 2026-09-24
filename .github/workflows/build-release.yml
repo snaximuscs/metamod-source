@@ -68,6 +68,13 @@ jobs:
         id: sdk_list
         shell: bash
         run: |
+          if [ "${{ github.ref }}" == "refs/heads/cs2-1.41.8.2-build1470" ]; then
+            # This fork branch only ships a CS2 build; skip unrelated legacy
+            # SDKs so their (pre-existing, upstream) build issues don't block us.
+            echo "sdk_list=$(printf '%s\n' cs2 | jq --raw-input . | jq --slurp --compact-output .)" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
           sdk_list=()
           for file in metamod-source/hl2sdk-manifests/manifests/*.json; do
             sdk=$(basename "$file" .json)
