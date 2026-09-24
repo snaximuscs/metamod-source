@@ -372,6 +372,7 @@ BuildScripts = [
 ]
 if getattr(builder.options, 'enable_tests', False):
     BuildScripts += [
+        'core/test/AMBuilder',
         'loader/test/AMBuilder',
     ]
 

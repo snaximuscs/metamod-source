@@ -26,7 +26,7 @@
 #include <cstdio>
 #include <memory>
 #include <list>
-#include <set>
+#include <condition_variable>
 #include <mutex>
 #include <stdio.h>
 
@@ -44,49 +44,57 @@
 using namespace SourceMM;
 
 struct Unloader {
-	Unloader(HINSTANCE module, std::set<KHook::HookID_t> hooks) : _lib(module) {
-		_hooks = hooks;
+	static void Start(HINSTANCE module, std::shared_ptr<KHookTracker> hooks) {
+		auto context = new Unloader(module, hooks);
+		auto pending = hooks->BeginUnload(&Unloader::HooksRemoved, context);
+		for (auto id : pending)
+			KHookImpl::RemoveTracked(id, true, hooks);
 
-		// Add invalid hook, so it doesn't delete the class early
-		_hooks.insert(KHook::INVALID_HOOK);
-
-		for (auto id : hooks) {
-			KHook::RemoveHook(id, true, reinterpret_cast<void(*)(KHook::HookID_t,void*)>(&Unloader::HookRemoval), this);
-		}
+		// Arm only after every removal is queued. This may delete context immediately.
+		hooks->ArmUnload();
 	}
 
-	void Check() {
-		_mutex.lock();
-
-		_hooks.erase(KHook::INVALID_HOOK);
-		auto size = _hooks.size();
-
-		_mutex.unlock();
-
-		if (size == 0) {
-			dlclose(_lib);
-			delete this;
-		}
+	static void WaitForAll() {
+		std::unique_lock lock(s_mutex);
+		s_finished.wait(lock, [] { return s_unloaders == 0; });
 	}
 
 private:
-	static void HookRemoval(KHook::HookID_t id, Unloader* context) {
-		context->_mutex.lock();
-		context->_hooks.erase(id);
-
-		auto size = context->_hooks.size();
-		context->_mutex.unlock();
-
-		if (size == 0) {
-			dlclose(context->_lib);
-			delete context;
+	Unloader(HINSTANCE module, std::shared_ptr<KHookTracker> hooks) : _lib(module), _hooks(std::move(hooks)) {
+		{
+			std::lock_guard guard(s_mutex);
+			++s_unloaders;
 		}
 	}
 
-	std::mutex _mutex;
-	std::set<KHook::HookID_t> _hooks;
+	static void HooksRemoved(void* raw_context) {
+		auto context = static_cast<Unloader*>(raw_context);
+		if (context->_lib)
+			dlclose(context->_lib);
+		delete context;
+		{
+			std::lock_guard guard(s_mutex);
+			--s_unloaders;
+		}
+		s_finished.notify_all();
+	}
+
 	HINSTANCE _lib;
+	std::shared_ptr<KHookTracker> _hooks;
+
+	static std::mutex s_mutex;
+	static std::condition_variable s_finished;
+	static size_t s_unloaders;
 };
+
+std::mutex Unloader::s_mutex;
+std::condition_variable Unloader::s_finished;
+size_t Unloader::s_unloaders = 0;
+
+void WaitForPluginUnloaders()
+{
+	Unloader::WaitForAll();
+}
 
 #define ITER_PLEVENT(evn, plid) \
 	CPluginManager::CPlugin *_Xpl; \
@@ -200,8 +208,7 @@ CPluginManager::CPlugin::CPlugin() : m_Id(0), m_Source(0), m_API(NULL), m_Lib(NU
 
 CPluginManager::CPlugin::~CPlugin()
 {
-	auto unloader = new Unloader(m_Lib, std::move(m_khook.m_hooks));
-	unloader->Check();
+	Unloader::Start(m_Lib, m_khook.m_hooks);
 }
 
 PluginId CPluginManager::Load(const char *file, PluginId source, bool &already, char *error, size_t maxlen)

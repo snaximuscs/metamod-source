@@ -69,6 +69,8 @@
 
 #define PLAPI_MIN_VERSION	18
 
+void WaitForPluginUnloaders();
+
 struct CNameAlias
 {
 	std::string alias;
@@ -173,4 +175,3 @@ typedef std::list<CPluginManager::CPlugin *>::iterator PluginIter;
 extern CPluginManager g_PluginMngr;
 
 #endif //_INCLUDE_CPLUGIN_H
-

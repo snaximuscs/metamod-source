@@ -1,0 +1,28 @@
+# vim: set sts=2 ts=8 sw=2 tw=99 et ft=python:
+import os
+
+for cxx in MMS.all_targets:
+  binary = MMS.Program(cxx, 'test_khook_lifecycle')
+  binary.compiler.defines += ['KHOOK_STANDALONE', 'KHOOK_EXPORT']
+  binary.compiler.cxxincludes += [
+    os.path.join(builder.sourcePath, 'core'),
+    os.path.join(builder.sourcePath, 'third_party', 'khook', 'include'),
+    os.path.join(builder.sourcePath, 'third_party', 'khook', 'third_party', 'safetyhook', 'include'),
+  ]
+
+  for task in MMS.libkhook:
+    if task.target.arch == binary.compiler.target.arch:
+      binary.compiler.linkflags += [task.binary]
+  for task in MMS.libsafetyhook:
+    if task.target.arch == binary.compiler.target.arch:
+      binary.compiler.linkflags += [task.binary]
+
+  if binary.compiler.target.platform == 'linux':
+    binary.compiler.linkflags += ['-pthread']
+
+  binary.sources += [
+    'test_khook_lifecycle.cpp',
+    '../metamod_khook.cpp',
+  ]
+
+  builder.Add(binary)

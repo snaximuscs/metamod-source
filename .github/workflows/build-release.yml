@@ -4,6 +4,7 @@ on:
     branches:
       - master
       - '[0-9]+.[0-9]+-dev'
+      - cs2-1.41.8.2-build1470
 env:
   ARCH: x86,x86_64
   DUMP_SYMS_VERSION: '2.3.7'
@@ -117,12 +118,21 @@ jobs:
           cd build
           python3 ../configure.py \
             --enable-optimize \
+            --enable-tests \
             --breakpad-dump \
             --symbol-files \
             --sdks=${{ join(fromJson(steps.sdk_list.outputs.sdk_list), ',') }} \
             --targets=${{ env.ARCH }} \
             '--hl2sdk-root=${{ steps.path_helper.outputs.dependencies }}'
           ambuild
+
+      - name: Test Linux x86_64
+        if: matrix.platform == 'linux'
+        working-directory: metamod-source/build
+        shell: bash
+        run: |
+          ./core/test/test_khook_lifecycle/linux-x86_64/test_khook_lifecycle
+          ./loader/test/test_loader/linux-x86_64/test_loader
 
       - name: Package
         id: package
@@ -135,6 +145,10 @@ jobs:
           version="${version_base}.${version_rev}"
           expanded_version="${version_base}-git${version_rev}"
 
+          if [ "${{ github.ref }}" == "refs/heads/cs2-1.41.8.2-build1470" ]; then
+            expanded_version="${version_base}.${version_rev}-snaximus"
+          fi
+
           if [ "${{ matrix.platform }}" == "windows" ]; then
             filename="mmsource-${expanded_version}-${{ matrix.platform }}.zip"
             7z a "$filename" addons
@@ -144,12 +158,23 @@ jobs:
             tar zcf "$filename" addons
             content_type="application/gzip"
           fi
+          sha256sum "$filename" > "$filename.sha256"
           echo "version=$version" >> $GITHUB_OUTPUT
           echo "expanded_version=$expanded_version" >> $GITHUB_OUTPUT
           echo "filename=$filename" >> $GITHUB_OUTPUT
           echo "content_type=$content_type" >> $GITHUB_OUTPUT
 
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: mmsource-${{ matrix.platform }}
+          path: |
+            metamod-source/build/package/${{ steps.package.outputs.filename }}
+            metamod-source/build/package/${{ steps.package.outputs.filename }}.sha256
+          if-no-files-found: error
+
       - name: Create Release
+        if: github.ref != 'refs/heads/cs2-1.41.8.2-build1470'
         id: create_release
         uses: ncipollo/release-action@v1.21.0
         with:

@@ -27,14 +27,58 @@
 #pragma once
 
 #include <khook.hpp>
+
+#include <condition_variable>
+#include <memory>
+#include <mutex>
 #include <set>
+#include <unordered_map>
+#include <vector>
 
 #ifndef KHOOK_STANDALONE
 static_assert(false, "KHOOK_STANDALONE wasn't defined!");
 #endif
 
+class KHookTracker {
+public:
+	using RemovalFn = void (*)(KHook::HookID_t, void*);
+	using EmptyFn = void (*)(void*);
+
+	enum class RemovalState {
+		NotOwned,
+		Start,
+		Pending,
+		Reentrant,
+	};
+
+	void Register(KHook::HookID_t id);
+	RemovalState BeginRemoval(KHook::HookID_t id, RemovalFn removal_fn, void* context);
+	void WaitForRemoval(KHook::HookID_t id);
+	void CompleteRemoval(KHook::HookID_t id);
+	std::vector<KHook::HookID_t> BeginUnload(EmptyFn empty_fn, void* context);
+	void ArmUnload();
+	size_t Size();
+
+private:
+	struct RemovalCallback {
+		RemovalFn fn;
+		void* context;
+	};
+
+	std::mutex m_mutex;
+	std::condition_variable m_removed;
+	std::set<KHook::HookID_t> m_hooks;
+	std::set<KHook::HookID_t> m_pending;
+	std::unordered_map<KHook::HookID_t, std::vector<RemovalCallback>> m_callbacks;
+	EmptyFn m_empty_fn = nullptr;
+	void* m_empty_context = nullptr;
+	bool m_unload_armed = false;
+};
+
 class KHookImpl : public KHook::IKHook {
 public:
+	KHookImpl();
+
 	virtual KHook::HookID_t SetupHook(
 		void* function,
 		void* context,
@@ -43,21 +87,9 @@ public:
 		void* post,
 		void* make_return,
 		void* make_call_original,
-		unsigned int stack_size, 
+		unsigned int stack_size,
 		bool async = false
-	) override {
-		return KHook::SetupHook(
-			function,
-			context,
-			removed_function,
-			pre,
-			post,
-			make_return,
-			make_call_original,
-			stack_size,
-			async
-		);
-	}
+	) override;
 	virtual KHook::HookID_t SetupVirtualHook(
 		void** vtable,
 		int index,
@@ -69,27 +101,8 @@ public:
 		void* make_call_original,
 		unsigned int stack_size,
 		bool async = false
-	) override {
-		auto id = KHook::SetupVirtualHook(
-			vtable,
-			index,
-			context,
-			removed_function,
-			pre,
-			post,
-			make_return,
-			make_call_original,
-			stack_size,
-			async
-		);
-		if (id != KHook::INVALID_HOOK) {
-			m_hooks.insert(id);
-		}
-		return id;
-	}
-	virtual void RemoveHook(KHook::HookID_t id, bool async = false, void (*hook_removal_fn)(KHook::HookID_t, void*) = nullptr, void* context = nullptr) override {
-		return KHook::RemoveHook(id, async, hook_removal_fn, context);
-	}
+	) override;
+	virtual void RemoveHook(KHook::HookID_t id, bool async = false, void (*hook_removal_fn)(KHook::HookID_t, void*) = nullptr, void* context = nullptr) override;
 	virtual void* GetContextPtr() override {
 		return KHook::GetContextPtr();
 	}
@@ -111,7 +124,7 @@ public:
 	virtual void* DoRecall(KHook::Action action, void* ptr_to_return, std::size_t return_size, void* init_op, void* delete_op) override {
 		return KHook::DoRecall(action, ptr_to_return, return_size, init_op, delete_op);
 	}
-	virtual void SaveReturnValue(KHook::Action action, void* ptr_to_return, std::size_t return_size, void* init_op, void* delete_op, bool original) {
+	virtual void SaveReturnValue(KHook::Action action, void* ptr_to_return, std::size_t return_size, void* init_op, void* delete_op, bool original) override {
 		return KHook::SaveReturnValue(action, ptr_to_return, return_size, init_op, delete_op, original);
 	}
 	virtual void* FindOriginal(void* function) override {
@@ -127,5 +140,8 @@ public:
 		return KHook::WasOriginalFunctionSkipped();
 	}
 
-	std::set<KHook::HookID_t> m_hooks;
+	static void RemoveTracked(KHook::HookID_t id, bool async, const std::shared_ptr<KHookTracker>& tracker);
+	static void CompleteRemoval(KHook::HookID_t id, void* context);
+
+	std::shared_ptr<KHookTracker> m_hooks;
 };

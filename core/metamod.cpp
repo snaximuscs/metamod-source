@@ -553,6 +553,9 @@ mm_UnloadMetamod()
 	/* Unload plugins */
 	g_PluginMngr.UnloadAll();
 
+	/* Plugin libraries must remain loaded until all KHook callbacks are detached. */
+	WaitForPluginUnloaders();
+
 	/* Shutdown all hooks */
 	KHook::Shutdown();
 
@@ -1303,4 +1306,3 @@ mm_IsVspLoadComplete()
 {
 	return were_plugins_loaded;
 }
-
