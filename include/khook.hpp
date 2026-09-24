@@ -305,13 +305,13 @@ KHOOK_API void SaveReturnValue(KHook::Action action, void* ptr_to_return, std::s
 KHOOK_API void* LookupSignature(void* start, std::size_t size, const char* signature);
 
 template<typename TYPE>
-void init_operator(TYPE* assignee, TYPE* value) {
-	new (assignee) TYPE(*value);
+void init_operator(void* assignee, void* value) {
+	new (assignee) TYPE(*static_cast<TYPE*>(value));
 }
 
 template<typename TYPE>
-void deinit_operator(TYPE* assignee) {
-	assignee->~TYPE();
+void deinit_operator(void* assignee) {
+	static_cast<TYPE*>(assignee)->~TYPE();
 }
 
 template<typename RETURN>

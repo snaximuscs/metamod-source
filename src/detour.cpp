@@ -1,6 +1,7 @@
 #include "detour.hpp"
 #include "ranges.hpp"
 
+#include <atomic>
 #include <stack>
 #include <iostream>
 #include <list>
@@ -189,7 +190,7 @@ static FUNCTION_ATTRIBUTE_PREFIX(void) EndDetour(AsmLoopDetails* loop, bool no_c
 		// Ensure the original function was skipped OR executed, no in-between state
 		if (loop->original_call_state != CallOriginalState::Complete
 		&& loop->original_call_state != CallOriginalState::CompleteSkipped) {
-			DEBUG_ABORT_PRINT("Detour was left in unknown state %d\n", loop->original_call_state)
+			DEBUG_ABORT_PRINT("Detour was left in unknown state %d\n", static_cast<int>(loop->original_call_state))
 		}
 
 		if (loop->recall_count != 0) {
@@ -1583,7 +1584,7 @@ void __RemoveHook_Sync(HookID_t id) {
 }
 
 // Worker thread that insert/deletes hook
-bool g_terminate_worker = false;
+std::atomic<bool> g_terminate_worker{false};
 
 std::thread g_insert_thread([]{
 	while (!g_terminate_worker) {
@@ -1845,9 +1846,13 @@ KHOOK_API void RemoveHook(
 
 KHOOK_API void Shutdown(
 ) {
-	if (g_terminate_worker) {
+	if (g_terminate_worker.exchange(true)) {
 		return;
 	}
+
+	// Stop workers before destroying detours they may still be accessing.
+	g_insert_thread.join();
+	g_delete_thread.join();
 
 	globals().hooks_detour_mutex.lock();
 	globals().associated_hooks_mutex.lock();
@@ -1855,10 +1860,6 @@ KHOOK_API void Shutdown(
 	globals().hooks_detour.clear();
 	globals().hooks_detour_mutex.unlock();
 	globals().associated_hooks_mutex.unlock();
-
-	g_terminate_worker = true;
-	g_insert_thread.join();
-	g_delete_thread.join();
 }
 
 KHOOK_API void* FindOriginal(void* function) {

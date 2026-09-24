@@ -640,7 +640,8 @@ private:
 						return;
 					}
 					std::memset((void*)newBuf, 0xCC, m_AllocatedSize);			// :TODO: remove this !
-					std::memcpy((void*)newBuf, (const void*)m_pData, m_Size);
+					if (m_Size != 0)
+						std::memcpy((void*)newBuf, (const void*)m_pData, m_Size);
 					if (m_pData) {
 						Allocator.Free(reinterpret_cast<void*>(m_pData));
 					}
