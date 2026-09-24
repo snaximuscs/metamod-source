@@ -123,11 +123,20 @@ jobs:
         run: |
           mkdir build
           cd build
+
+          # This fork branch has no BREAKPAD_SYMBOL_SERVER configured (that's
+          # AlliedModders-internal infra), so skip breakpad dump/upload here
+          # instead of letting upload_symbols.py crash on an empty URL.
+          if [ "${{ github.ref }}" == "refs/heads/cs2-1.41.8.2-build1470" ]; then
+            breakpad_flags=()
+          else
+            breakpad_flags=(--breakpad-dump --symbol-files)
+          fi
+
           python3 ../configure.py \
             --enable-optimize \
             --enable-tests \
-            --breakpad-dump \
-            --symbol-files \
+            "${breakpad_flags[@]}" \
             --sdks=${{ join(fromJson(steps.sdk_list.outputs.sdk_list), ',') }} \
             --targets=${{ env.ARCH }} \
             '--hl2sdk-root=${{ steps.path_helper.outputs.dependencies }}'
